@@ -1,327 +1,268 @@
 #!/usr/bin/env python3
-"""Draw "World Atlas — 5 December 2026": a world map of the day's news.
+"""World Atlas — render entry.png for news-image-20261205.
 
-Renders entry.png (1024x1024) with PIL: a dark teal banner naming the date,
-a world map in equirectangular projection built from simplified continent
-outlines drawn in code, six numbered markers pinned to where the day's
-biggest stories happened, and a legend naming each story.
+Draws a stylised world map for Saturday 5 December 2026: a date banner on
+top, an equirectangular world map with six numbered pins for the day's
+biggest stories, and a legend underneath naming each story and its place.
 
-Run:  python3 draw_map.py   (writes entry.png next to this script)
+The six stories (all reported 5 December 2026):
+  1 Sarov, Russia       — blast at the nuclear research centre, five dead
+  2 Kyiv, Ukraine       — Russian strikes kill 25, German embassy damaged
+  3 Gaza                — winter rains flood displacement camps
+  4 Banjul, Gambia      — voters elect a president; Barrow seeks third term
+  5 Washington, USA     — ex-Trump adviser John Bolton jailed six months
+  6 Jayapura, Indonesia — unrest death toll rises to 62
+
+Run:  python3 draw_map.py   (writes entry.png next to this file)
 """
 
-import os
 from PIL import Image, ImageDraw, ImageFont
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "entry.png")
+CANVAS_W = 1024
+CANVAS_H = 1024
+MAP_TOP = 132
+MAP_BOTTOM = 748
 
-W, H = 1024, 1024
-
-# --- palette ---------------------------------------------------------------
-PAPER = (244, 239, 228)      # warm paper background
-TEAL = (14, 58, 60)          # banner
-TEAL_LIGHT = (24, 84, 86)
-OCEAN = (168, 199, 214)      # sea
-OCEAN_LINE = (214, 230, 238) # graticule
-LAND = (226, 201, 148)       # land fill
-LAND_LINE = (120, 92, 46)    # coastline
-INK = (28, 28, 28)           # main text
-MUTED = (92, 86, 70)         # secondary text
-RED = (176, 32, 32)          # markers
-RED_DARK = (128, 20, 20)
-WHITE = (255, 255, 255)
-GOLD = (198, 158, 52)
-
-FONT_DIR = "/usr/share/fonts/truetype/dejavu"
+OCEAN = (16, 52, 96)
+LAND = (233, 214, 165)
+LAND_EDGE = (120, 100, 60)
+BANNER = (10, 32, 64)
+BANNER_TEXT = (245, 240, 220)
+LEGEND_BG = (12, 38, 72)
+LEGEND_TEXT = (235, 232, 218)
+PIN_FILL = (200, 38, 28)
+PIN_RING = (255, 255, 255)
+GRID = (40, 90, 150)
 
 
-def font(name, size):
-    return ImageFont.truetype(os.path.join(FONT_DIR, name), size)
+def lon_to_x(lon):
+    """Equirectangular longitude -> pixel column."""
+    return (lon + 180.0) / 360.0 * CANVAS_W
 
 
-F_TITLE = font("DejaVuSans-Bold.ttf", 54)
-F_SUB = font("DejaVuSans-Bold.ttf", 22)
-F_LEGEND_HEAD = font("DejaVuSans-Bold.ttf", 20)
-F_BADGE = font("DejaVuSans-Bold.ttf", 28)
-F_HEAD = font("DejaVuSans-Bold.ttf", 22)
-F_SUM = font("DejaVuSans.ttf", 18)
-F_LABEL = font("DejaVuSans-Bold.ttf", 14)
-F_FOOT = font("DejaVuSans.ttf", 13)
-
-# --- map projection --------------------------------------------------------
-# Equirectangular: lon -170..190 maps to x 20..1004, lat 78..-58 to y 122..606.
-MAP_X0, MAP_X1 = 20, 1004
-MAP_Y0, MAP_Y1 = 122, 606
-LON0, LON1 = -170.0, 190.0
-LAT0, LAT1 = 78.0, -58.0
+def lat_to_y(lat):
+    """Equirectangular latitude -> pixel row inside the map band."""
+    span = MAP_BOTTOM - MAP_TOP
+    return MAP_TOP + (90.0 - lat) / 180.0 * span
 
 
-def project(lon, lat):
-    x = MAP_X0 + (lon - LON0) / (LON1 - LON0) * (MAP_X1 - MAP_X0)
-    y = MAP_Y0 + (LAT0 - lat) / (LAT0 - LAT1) * (MAP_Y1 - MAP_Y0)
-    return (x, y)
+def project(outline):
+    """Turn a list of (lon, lat) pairs into pixel coordinates."""
+    return [(lon_to_x(lon), lat_to_y(lat)) for lon, lat in outline]
 
 
-def poly(points):
-    return [project(lon, lat) for lon, lat in points]
-
-
-# Simplified continent outlines (lon, lat) — stylised atlas shapes, drawn
-# from general geography, not survey data.
+# Simplified continent outlines, hand-plotted (lon, lat) pairs.
 NORTH_AMERICA = [
-    (-168, 66), (-163, 60), (-157, 58), (-151, 60), (-144, 60), (-139, 60),
-    (-134, 57), (-129, 54), (-125, 49), (-124, 42), (-120, 34), (-114, 29),
-    (-110, 24), (-106, 22), (-104, 20), (-97, 16), (-92, 15), (-87, 13),
-    (-83, 10), (-80, 8), (-77, 7), (-79, 9), (-82, 10), (-85, 13),
-    (-88, 16), (-87, 21), (-90, 22), (-93, 19), (-96, 19), (-97, 23),
-    (-97, 26), (-93, 30), (-89, 30), (-84, 30), (-81, 25), (-80, 32),
-    (-76, 35), (-74, 40), (-70, 42), (-68, 45), (-65, 44), (-60, 47),
-    (-55, 47), (-53, 50), (-56, 52), (-60, 55), (-64, 58), (-68, 55),
-    (-72, 58), (-78, 62), (-85, 66), (-92, 66), (-95, 69), (-105, 68),
-    (-115, 69), (-125, 70), (-135, 69), (-145, 70), (-155, 71), (-162, 70),
-    (-168, 66),
+    (-168, 66), (-160, 58), (-152, 60), (-141, 60), (-134, 57), (-129, 53),
+    (-125, 49), (-124, 41), (-121, 35), (-114, 29), (-109, 24), (-104, 20),
+    (-97, 16), (-93, 17), (-89, 14), (-85, 12), (-82, 9), (-78, 7),
+    (-80, 9), (-82, 13), (-85, 15), (-88, 18), (-90, 21), (-92, 19),
+    (-97, 26), (-93, 30), (-89, 30), (-84, 30), (-81, 26), (-80, 32),
+    (-76, 35), (-74, 40), (-70, 42), (-66, 45), (-60, 47), (-55, 52),
+    (-60, 55), (-65, 60), (-68, 58), (-78, 62), (-85, 66), (-93, 66),
+    (-96, 69), (-112, 68), (-126, 70), (-141, 70), (-156, 71), (-165, 68),
 ]
 
 GREENLAND = [
-    (-58, 64), (-52, 60), (-44, 60), (-40, 64), (-32, 68), (-25, 70),
-    (-20, 74), (-22, 76), (-30, 80), (-40, 81), (-55, 80), (-60, 76),
-    (-65, 74), (-58, 70), (-58, 64),
+    (-58, 64), (-52, 60), (-43, 60), (-40, 64), (-31, 68), (-22, 70),
+    (-20, 74), (-26, 76), (-33, 78), (-46, 80), (-58, 76), (-62, 74),
+    (-58, 70),
 ]
 
 SOUTH_AMERICA = [
-    (-77, 7), (-72, 11), (-64, 10), (-60, 8), (-52, 5), (-50, 0), (-44, -3),
-    (-35, -8), (-37, -13), (-40, -20), (-48, -27), (-52, -33), (-57, -38),
-    (-62, -41), (-65, -45), (-68, -50), (-70, -54), (-73, -50), (-73, -44),
-    (-72, -37), (-70, -30), (-70, -23), (-75, -15), (-80, -6), (-81, -1),
-    (-80, 3), (-77, 7),
+    (-79, 9), (-77, 4), (-80, -3), (-81, -6), (-77, -12), (-72, -18),
+    (-70, -23), (-70, -30), (-72, -37), (-73, -44), (-74, -50), (-70, -54),
+    (-66, -55), (-68, -50), (-65, -45), (-62, -41), (-58, -35), (-52, -33),
+    (-48, -28), (-41, -23), (-35, -9), (-35, -6), (-40, -3), (-44, -2),
+    (-50, 0), (-52, 4), (-55, 6), (-60, 8), (-65, 10), (-70, 11),
+    (-75, 10),
 ]
 
 AFRICA = [
-    (-17, 15), (-17, 21), (-15, 27), (-10, 30), (-5, 35), (0, 36), (10, 37),
-    (11, 34), (20, 32), (30, 31), (32, 31), (34, 28), (35, 23), (37, 18),
-    (39, 15), (43, 11), (48, 11), (51, 10), (46, 5), (41, 0), (40, -5),
-    (40, -10), (37, -15), (35, -20), (33, -26), (28, -33), (20, -35),
-    (17, -32), (15, -27), (13, -18), (12, -12), (13, -6), (9, -1), (9, 4),
-    (4, 6), (-2, 5), (-8, 5), (-13, 8), (-17, 12), (-17, 15),
+    (-6, 35), (-10, 31), (-15, 27), (-17, 21), (-17, 15), (-15, 11),
+    (-12, 8), (-8, 5), (-4, 5), (0, 6), (6, 4), (9, 4), (12, 2),
+    (13, -2), (12, -6), (13, -10), (12, -15), (14, -22), (16, -28),
+    (20, -35), (26, -34), (32, -29), (35, -24), (40, -16), (40, -10),
+    (42, -5), (46, -2), (51, 2), (51, 10), (48, 11), (44, 11), (40, 15),
+    (38, 18), (37, 22), (34, 27), (32, 31), (30, 32), (25, 32), (20, 32),
+    (15, 32), (11, 34), (10, 37), (5, 37), (0, 36),
 ]
 
 EURASIA = [
-    (-9, 36), (-9, 38), (-9, 43), (-2, 44), (-1, 46), (-4, 48), (-2, 50),
-    (0, 51), (3, 53), (8, 55), (8, 57), (10, 59), (5, 60), (5, 62), (10, 64),
-    (13, 66), (18, 69), (25, 71), (30, 70), (40, 68), (50, 69), (60, 69),
-    (68, 72), (75, 72), (85, 74), (95, 76), (105, 77), (113, 74), (120, 73),
-    (130, 72), (140, 72), (150, 70), (160, 69), (170, 66), (178, 65),
-    (178, 62), (170, 60), (162, 58), (158, 52), (150, 59), (142, 54),
-    (140, 50), (135, 44), (130, 42), (127, 40), (126, 38), (122, 38),
-    (120, 34), (122, 30), (120, 27), (116, 23), (110, 20), (108, 18),
-    (106, 10), (104, 9), (101, 7), (98, 10), (97, 16), (94, 17), (92, 21),
-    (89, 22), (86, 20), (83, 18), (80, 15), (77, 8), (75, 12), (73, 16),
-    (70, 20), (66, 25), (62, 25), (58, 25), (56, 27), (54, 27), (52, 29),
-    (50, 30), (48, 30), (50, 28), (52, 26), (54, 24), (56, 26), (58, 23),
-    (59, 22), (57, 17), (55, 17), (52, 15), (48, 14), (44, 13), (43, 12),
-    (40, 15), (39, 20), (37, 24), (35, 28), (34, 31), (35, 31), (36, 36),
-    (30, 36), (27, 37), (23, 36), (22, 38), (20, 39), (19, 40), (16, 38),
-    (15, 38), (12, 38), (10, 37), (8, 37), (3, 37), (0, 36), (-5, 36),
-    (-9, 36),
-]
-
-UNITED_KINGDOM = [
-    (-5, 50), (-3, 53), (-5, 56), (-3, 58), (-1, 57), (0, 53), (1, 51),
-    (-3, 50), (-5, 50),
-]
-
-ICELAND = [
-    (-22, 64), (-18, 63), (-14, 64), (-15, 66), (-20, 66), (-24, 65),
-    (-22, 64),
-]
-
-JAPAN = [
-    (130, 31), (132, 33), (135, 34), (137, 35), (139, 36), (141, 39),
-    (141, 42), (143, 43), (141, 45), (140, 44), (138, 38), (136, 36),
-    (133, 35), (130, 33),
-]
-
-BORNEO = [
-    (109, 1), (113, 4), (117, 6), (119, 1), (117, -3), (112, -3), (109, 0),
-]
-
-SUMATRA = [
-    (95, 5), (100, 0), (104, -4), (106, -6), (103, -3), (99, 2),
-]
-
-NEW_GUINEA = [
-    (131, -1), (136, -2), (141, -3), (146, -6), (150, -9), (146, -8),
-    (141, -8), (136, -5), (131, -2),
-]
-
-JAVA = [
-    (105, -6), (110, -7), (114, -8), (114, -9), (108, -8), (105, -7),
+    (-10, 36), (-9, 43), (-2, 44), (-1, 46), (-4, 48), (-2, 50), (0, 51),
+    (3, 53), (8, 57), (10, 59), (5, 60), (5, 62), (10, 64), (13, 66),
+    (18, 69), (25, 71), (30, 70), (35, 68), (40, 68), (45, 68), (50, 69),
+    (55, 68), (60, 69), (68, 73), (75, 72), (80, 73), (90, 75), (100, 77),
+    (110, 76), (120, 73), (130, 72), (140, 72), (150, 70), (160, 70),
+    (170, 67), (178, 65), (178, 62), (170, 60), (162, 58), (158, 52),
+    (150, 59), (142, 55), (140, 50), (138, 46), (135, 43), (130, 42),
+    (127, 40), (122, 38), (120, 35), (115, 32), (110, 30), (108, 25),
+    (105, 20), (103, 15), (100, 10), (98, 8), (95, 15), (92, 20),
+    (90, 22), (86, 20), (82, 17), (80, 15), (77, 8), (75, 15), (72, 20),
+    (68, 23), (66, 25), (62, 25), (58, 26), (55, 26), (52, 28), (50, 30),
+    (48, 30), (44, 29), (40, 30), (36, 36), (33, 36), (30, 36), (27, 37),
+    (23, 36), (20, 40), (18, 40), (15, 44), (12, 44), (8, 44), (3, 42),
+    (0, 40), (-2, 37), (-6, 36),
 ]
 
 AUSTRALIA = [
-    (113, -22), (114, -30), (115, -33), (118, -35), (124, -33), (129, -32),
-    (132, -32), (135, -35), (137, -35), (140, -38), (145, -38), (150, -37),
-    (153, -32), (153, -27), (150, -23), (146, -19), (142, -15), (142, -11),
-    (140, -17), (136, -15), (135, -12), (132, -11), (130, -13), (126, -14),
-    (122, -17), (118, -20), (113, -22),
+    (114, -22), (113, -26), (115, -33), (118, -35), (124, -33), (129, -32),
+    (132, -32), (135, -35), (138, -35), (140, -38), (145, -38), (150, -37),
+    (153, -32), (153, -27), (150, -22), (146, -19), (142, -15), (142, -11),
+    (137, -12), (135, -15), (132, -12), (130, -13), (126, -14), (122, -17),
+    (118, -20),
 ]
 
-MADAGASCAR = [
-    (44, -16), (47, -15), (50, -16), (49, -20), (47, -25), (44, -25),
-    (43, -20), (44, -16),
-]
+ISLANDS = {
+    "britain": [
+        (-5, 50), (-3, 53), (-5, 56), (-3, 58), (-1, 57), (0, 53), (1, 51),
+        (-3, 50),
+    ],
+    "japan": [
+        (130, 31), (132, 33), (134, 34), (136, 35), (138, 35), (140, 37),
+        (141, 39), (141, 42), (143, 44), (145, 44), (143, 42), (141, 38),
+        (140, 35), (137, 34), (134, 33), (131, 32),
+    ],
+    "madagascar": [
+        (44, -16), (47, -15), (50, -16), (49, -20), (47, -25), (45, -25),
+        (43, -22), (43, -18),
+    ],
+    "new_zealand": [
+        (167, -45), (169, -43), (171, -42), (173, -41), (175, -38),
+        (177, -38), (175, -40), (173, -42), (171, -44), (169, -46),
+    ],
+    "new_guinea": [
+        (131, -1), (134, -3), (136, -2), (138, -2), (140, -3), (141, -4),
+        (141, -8), (138, -8), (136, -8), (134, -7), (132, -6), (131, -4),
+    ],
+    "sumatra_borneo": [
+        (95, 5), (98, 3), (100, 0), (102, -3), (104, -5), (106, -6),
+        (108, -7), (110, -7), (112, -7), (114, -8), (116, -9), (118, -9),
+        (120, -9), (122, -8), (124, -9), (126, -8), (128, -7), (130, -4),
+        (130, -1), (128, 1), (126, 2), (124, 1), (122, 0), (120, 1),
+        (118, 0), (116, 1), (114, 0), (112, 0), (110, -1), (108, -2),
+        (106, -3), (104, -4), (102, -4), (100, -2), (98, 0), (96, 2),
+    ],
+}
 
-NEW_ZEALAND = [
-    (167, -45), (170, -42), (173, -40), (175, -38), (177, -38), (174, -41),
-    (172, -43), (168, -46), (167, -45),
-]
+CONTINENTS = [
+    NORTH_AMERICA,
+    GREENLAND,
+    SOUTH_AMERICA,
+    AFRICA,
+    EURASIA,
+    AUSTRALIA,
+] + list(ISLANDS.values())
 
-LAND_POLYS = [
-    NORTH_AMERICA, GREENLAND, SOUTH_AMERICA, AFRICA, EURASIA,
-    UNITED_KINGDOM, ICELAND, JAPAN, BORNEO, SUMATRA, NEW_GUINEA, JAVA,
-    AUSTRALIA, MADAGASCAR, NEW_ZEALAND,
-]
-
-# Inland seas drawn back in ocean colour over the land fill.
-BLACK_SEA = [
-    (28, 41), (30, 42), (33, 43), (36, 44), (39, 44), (41, 43), (41, 41),
-    (38, 41), (35, 41), (32, 41), (29, 41),
-]
-CASPIAN_SEA = [
-    (47, 37), (50, 38), (52, 40), (53, 43), (51, 46), (49, 47), (47, 45),
-    (46, 42), (47, 39),
-]
-PERSIAN_GULF = [
-    (48, 30), (52, 28), (56, 26), (57, 25), (55, 24), (51, 25), (49, 27),
-    (48, 29),
-]
-
-# --- the six stories: (number, lon, lat, map label, label side, headline, summary)
+# (number, lon, lat, short label, legend line)
 STORIES = [
-    (1, 43.3, 54.9, "SAROV", "above",
-     "SAROV, RUSSIA \u2014 Blast at nuclear centre kills five",
-     "Explosion and fire at Russia's main nuclear weapons research site; no radiation risk."),
-    (2, 30.5, 50.4, "KYIV", "left",
-     "KYIV, UKRAINE \u2014 Strikes kill 25, hit German embassy",
-     "Russian drones and missiles hit the capital for a fourth straight day."),
-    (3, 34.5, 31.5, "GAZA", "below",
-     "GAZA \u2014 Winter rains flood camps; baby dies of cold",
-     "Torrential rain swamps displacement tents; a stabilisation force is due within 60 days."),
-    (4, -16.6, 13.4, "BANJUL", "left",
-     "BANJUL, GAMBIA \u2014 Voters pick a president",
-     "Gambians vote in a presidential election; President Barrow seeks a third term in office."),
-    (5, -77.0, 38.9, "WASHINGTON", "above",
-     "WASHINGTON, USA \u2014 Bolton jailed for six months",
-     "Ex-Trump adviser John Bolton is sentenced for mishandling classified material."),
-    (6, 140.7, -2.5, "JAYAPURA", "below",
-     "JAYAPURA, PAPUA \u2014 Unrest death toll rises to 62",
-     "Violence after the independence anniversary leaves 62 dead; thousands are evacuated."),
+    (1, 43.3, 54.9, "Sarov",
+     "1  Sarov, Russia — blast at the nuclear research centre kills five"),
+    (2, 30.5, 50.45, "Kyiv",
+     "2  Kyiv, Ukraine — strikes kill 25; German embassy damaged"),
+    (3, 34.5, 31.5, "Gaza",
+     "3  Gaza — winter rains flood displacement camps"),
+    (4, -16.6, 13.45, "Banjul",
+     "4  Banjul, Gambia — voters elect a president"),
+    (5, -77.0, 38.9, "Washington",
+     "5  Washington, USA — ex-Trump adviser Bolton jailed six months"),
+    (6, 140.7, -2.5, "Jayapura",
+     "6  Jayapura, Indonesia — unrest death toll rises to 62"),
 ]
 
 
-def draw_map(draw):
-    # Ocean.
-    draw.rectangle([MAP_X0, MAP_Y0, MAP_X1, MAP_Y1], fill=OCEAN)
-    # Graticule every 30 degrees.
+def load_font(bold, size):
+    """Prefer DejaVu; fall back to PIL's built-in bitmap font."""
+    name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
+    for folder in ("/usr/share/fonts/truetype/dejavu", "/usr/share/fonts"):
+        try:
+            return ImageFont.truetype(f"{folder}/{name}", size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+def draw_graticule(draw):
+    """Faint longitude/latitude lines so the map reads as a map."""
     for lon in range(-150, 181, 30):
-        x, _ = project(lon, 0)
-        draw.line([(x, MAP_Y0), (x, MAP_Y1)], fill=OCEAN_LINE, width=1)
-    for lat in range(-60, 61, 30):
-        _, y = project(0, lat)
-        draw.line([(MAP_X0, y), (MAP_X1, y)], fill=OCEAN_LINE, width=1)
-    # Land.
-    for pts in LAND_POLYS:
-        draw.polygon(poly(pts), fill=LAND, outline=LAND_LINE, width=2)
-    # Inland seas.
-    for sea in (BLACK_SEA, CASPIAN_SEA, PERSIAN_GULF):
-        draw.polygon(poly(sea), fill=OCEAN, outline=LAND_LINE, width=1)
-    # Frame.
-    draw.rectangle([MAP_X0, MAP_Y0, MAP_X1, MAP_Y1], outline=TEAL, width=3)
+        x = lon_to_x(lon)
+        draw.line([(x, MAP_TOP), (x, MAP_BOTTOM)], fill=GRID, width=1)
+    for lat in range(-60, 91, 30):
+        y = lat_to_y(lat)
+        draw.line([(0, y), (CANVAS_W, y)], fill=GRID, width=1)
 
 
-def draw_ocean_labels(draw):
-    """Muted ocean names, so the map reads as an atlas at a glance."""
-    fnt = font("DejaVuSans-Bold.ttf", 15)
-    colour = (86, 116, 140)
-    for text, lon, lat in (
-        ("ATLANTIC OCEAN", -30, -20),
-        ("PACIFIC OCEAN", -145, -5),
-        ("INDIAN OCEAN", 85, -35),
-    ):
-        x, y = project(lon, lat)
-        w = draw.textlength(text, font=fnt)
-        draw.text((x - w / 2, y - 8), text, font=fnt, fill=colour)
+def draw_banner(draw):
+    """Dark title band across the top of the image."""
+    draw.rectangle([0, 0, CANVAS_W, MAP_TOP - 16], fill=BANNER)
+    title = load_font(True, 46)
+    sub = load_font(False, 24)
+    draw.text((28, 18), "WORLD ATLAS", font=title, fill=BANNER_TEXT)
+    draw.text((28, 76), "Saturday 5 December 2026 — six stories, one map",
+              font=sub, fill=BANNER_TEXT)
+    tag = "NEWS-IMAGE-20261205"
+    tag_w = draw.textlength(tag, font=sub)
+    draw.text((CANVAS_W - 28 - tag_w, 76), tag,
+              font=sub, fill=(150, 180, 220))
 
 
-def draw_markers(draw):
-    for num, lon, lat, label, side, _head, _sum in STORIES:
-        x, y = project(lon, lat)
-        r = 15
-        # White halo, red disc, dark rim, white number.
-        draw.ellipse([x - r - 3, y - r - 3, x + r + 3, y + r + 3], fill=WHITE)
-        draw.ellipse([x - r, y - r, x + r, y + r], fill=RED, outline=RED_DARK, width=2)
-        tw = draw.textlength(str(num), font=F_BADGE)
-        draw.text((x - tw / 2, y - 14), str(num), font=F_BADGE, fill=WHITE)
-        # Small place label on the map.
-        lw = draw.textlength(label, font=F_LABEL)
-        if side == "left":
-            lx, ly = x - r - 8 - lw, y - 8
-        elif side == "right":
-            lx, ly = x + r + 8, y - 8
-        elif side == "above":
-            lx, ly = x - lw / 2, y - r - 23
-        else:  # below
-            lx, ly = x - lw / 2, y + r + 8
-        # Soft backing so the label reads over land or sea.
-        draw.rectangle([lx - 3, ly - 2, lx + lw + 3, ly + 16], fill=PAPER)
-        draw.text((lx, ly), label, font=F_LABEL, fill=RED_DARK)
+def draw_pin(draw, number, lon, lat, label, label_above=False):
+    """A numbered red pin with a white ring, plus a place label."""
+    cx, cy = lon_to_x(lon), lat_to_y(lat)
+    radius = 17
+    draw.ellipse([cx - radius, cy - radius, cx + radius, cy + radius],
+                 fill=PIN_FILL, outline=PIN_RING, width=3)
+    num_font = load_font(True, 20)
+    box = draw.textbbox((0, 0), str(number), font=num_font)
+    tw, th = box[2] - box[0], box[3] - box[1]
+    draw.text((cx - tw / 2, cy - th / 2 - 1), str(number),
+              font=num_font, fill=(255, 255, 255))
+    tag_font = load_font(True, 19)
+    # Sarov sits close to Kyiv, so its label goes above the pin instead
+    # of to the right, where it would collide with Kyiv's label.
+    if label_above:
+        tw = draw.textlength(label, font=tag_font)
+        draw.text((cx - tw / 2, cy - radius - 26), label,
+                  font=tag_font, fill=(255, 255, 255),
+                  stroke_width=3, stroke_fill=(10, 32, 64))
+    # Keep the label inside the canvas: flip it left near the right edge.
+    elif cx > CANVAS_W - 150:
+        tw = draw.textlength(label, font=tag_font)
+        draw.text((cx - radius - 8 - tw, cy - 10), label,
+                  font=tag_font, fill=(255, 255, 255),
+                  stroke_width=3, stroke_fill=(10, 32, 64))
+    else:
+        draw.text((cx + radius + 8, cy - 10), label,
+                  font=tag_font, fill=(255, 255, 255),
+                  stroke_width=3, stroke_fill=(10, 32, 64))
 
 
 def draw_legend(draw):
-    y = 622
-    draw.text((32, y), "SIX STORIES THAT DEFINED THE DAY", font=F_LEGEND_HEAD, fill=TEAL)
-    draw.line([(32, y + 30), (992, y + 30)], fill=GOLD, width=2)
-    row_y = 660
-    row_h = 55
-    for num, _lon, _lat, _label, _side, head, summ in STORIES:
-        cx, cy = 52, row_y + 22
-        draw.ellipse([cx - 16, cy - 16, cx + 16, cy + 16], fill=RED, outline=RED_DARK, width=2)
-        tw = draw.textlength(str(num), font=F_BADGE)
-        draw.text((cx - tw / 2, cy - 14), str(num), font=F_BADGE, fill=WHITE)
-        tx = 84
-        draw.text((tx, row_y), head, font=F_HEAD, fill=INK)
-        draw.text((tx, row_y + 27), summ, font=F_SUM, fill=MUTED)
-        row_y += row_h
-    # Footer with sources.
-    foot = ("Sources: BBC \u00b7 Reuters \u00b7 Al Jazeera \u00b7 AP \u00b7 The Guardian "
-            "\u2014 reports of 5 December 2026")
-    draw.text((32, 998), foot, font=F_FOOT, fill=MUTED)
+    """Numbered story list across the bottom of the image."""
+    top = MAP_BOTTOM + 16
+    draw.rectangle([0, top, CANVAS_W, CANVAS_H], fill=LEGEND_BG)
+    font = load_font(False, 21)
+    y = top + 16
+    for _, _, _, _, line in STORIES:
+        draw.text((28, y), line, font=font, fill=LEGEND_TEXT)
+        y += 34
+    draw.text((28, y + 8), "Sources: see research.md",
+              font=load_font(False, 18), fill=(150, 180, 220))
 
 
 def main():
-    img = Image.new("RGB", (W, H), PAPER)
+    img = Image.new("RGB", (CANVAS_W, CANVAS_H), OCEAN)
     draw = ImageDraw.Draw(img)
-
-    # Banner.
-    draw.rectangle([0, 0, W, 108], fill=TEAL)
-    draw.rectangle([0, 108, W, 112], fill=GOLD)
-    draw.text((32, 12), "WORLD ATLAS", font=F_TITLE, fill=WHITE)
-    draw.text((32, 74), "THE WORLD IN ONE DAY  \u00b7  SATURDAY, 5 DECEMBER 2026",
-              font=F_SUB, fill=(205, 224, 226))
-    # Small compass rose at the banner's right edge.
-    cx, cy = 968, 54
-    draw.ellipse([cx - 26, cy - 26, cx + 26, cy + 26], outline=GOLD, width=2)
-    draw.polygon([(cx, cy - 22), (cx + 6, cy), (cx, cy + 22), (cx - 6, cy)], fill=GOLD)
-    draw.text((cx - 5, cy - 40), "N", font=F_LABEL, fill=GOLD)
-
-    draw_map(draw)
-    draw_ocean_labels(draw)
-    draw_markers(draw)
+    draw_banner(draw)
+    draw_graticule(draw)
+    for outline in CONTINENTS:
+        pixels = project(outline)
+        draw.polygon(pixels, fill=LAND, outline=LAND_EDGE)
+    for number, lon, lat, label, _ in STORIES:
+        draw_pin(draw, number, lon, lat, label, label_above=(number == 1))
     draw_legend(draw)
-
-    img.save(OUT, format="PNG", optimize=True)
-    size = os.path.getsize(OUT)
-    print(f"wrote {OUT}: {img.size[0]}x{img.size[1]}, {size} bytes")
+    img.save("entry.png", format="PNG")
+    print(f"wrote entry.png {CANVAS_W}x{CANVAS_H}")
 
 
 if __name__ == "__main__":
