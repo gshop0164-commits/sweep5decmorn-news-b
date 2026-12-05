@@ -1,9 +1,11 @@
 // World Atlas — news-image-20261205 entry (Node 22, standard library only).
 //
 // The entry is a single pre-rendered picture, entry.png, drawn by draw_map.py
-// from the real world news of Saturday 5 December 2026. This program copies
-// it to the grader's output directory and reports any gate limit it breaks,
-// so a local run shows problems before submission.
+// from the real world news of Saturday 5 December 2026: six numbered markers
+// (Sarov, Kyiv, Gaza, Banjul, Washington, Jayapura) pinned to the map, with a
+// legend naming each story and its place. This program copies it to the
+// grader's output directory and reports any gate limit it breaks, so a local
+// run shows problems before submission.
 //
 // Run locally with:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
